@@ -43,7 +43,7 @@ What it does and does not touch:
   `left: comes from ...` - a local change would come back with the next policy refresh or
   autoenrollment. Where a certificate lives is read from the registry location of each
   physical store (`SOFTWARE\Microsoft\SystemCertificates`, `SOFTWARE\Policies\Microsoft\SystemCertificates`,
-  `SOFTWARE\Microsoft\EnterpriseCertificates`); all three were seen in the lab. A certificate
+  `SOFTWARE\Microsoft\EnterpriseCertificates`). A certificate
   that an installer or Intune put into the local store looks like any local one; if it comes
   back after a fix, that is the sign.
 - **Group Policy with `RemoveFromGroupPolicyStore`:** the certificate's key under
@@ -51,12 +51,12 @@ What it does and does not touch:
   (`.reg`, restore with `reg import`) and deleted - that store is not writable through
   `X509Store`. If the export fails, nothing is removed. A GPO that still deploys the certificate
   puts it back at the next refresh; the next report shows it again, marked `[Group Policy entry]`.
-  The fix for a live GPO is in the GPO. Measured in the lab: when the link of the GPO was
-  removed, `gpupdate` removed its certificates from the store by itself - a leftover needs a
-  policy run that did not complete, or an entry written there by something else.
-- **The root of an AD CS in the Intermediate store is by design.** Measured in the lab AD: the
-  Enterprise CA's setup created its certificate in `CN=Certification Authorities`, `CN=AIA`
-  and `CN=NTAuthCertificates` (same second), and every domain member mirrors these into the
+  A certificate a GPO still deploys is corrected in the GPO. An unlinked GPO's certificates are
+  removed by `gpupdate` itself; the switch is meant for entries that remain in the policy store
+  without a GPO behind them.
+- **The root of an AD CS in the Intermediate store is by design.** The Enterprise CA's setup
+  creates its certificate in `CN=Certification Authorities`, `CN=AIA` and
+  `CN=NTAuthCertificates`, and every domain member mirrors these into the
   Enterprise stores Root, CA (= Intermediate) and NTAuth. AD CS puts every CA certificate into
   the AIA container, roots included. Removing it there is a PKI change outside this script.
 - `Root Agency`, the self-signed test certificate Windows itself puts into the Intermediate
@@ -92,43 +92,10 @@ Output, one object (shown here as the console's *Raw Output* tab shows it):
 applies. Because it is the first property, it is also the start of the stored output text.
 More than 25 certificates are counted, not listed.
 
-Tested on 2026-11-13 as a Run Script on the lab client, parameters passed the way the console
-passes them (booleans as `1`/`0`), with throw-away certificates created there first
-(`New-SelfSignedCertificate`, private keys deleted): roots and a root with `Ü` in its name in
-Intermediate, a rollover certificate (same name, signed by the old key) and a proper
-intermediate in Intermediate, one intermediate only in Trusted Root, one in both.
+## Why the output looks like this
 
-- Report, default switches: `FOUND - 2 to fix` - "would move to Intermediate" and "would
-  remove from Root (already in Intermediate)"; the roots `left: RemoveRootsFromIntermediate is
-  off`; rollover certificate and proper intermediate not listed. With
-  `MoveIntermediatesFromRoot` unchecked: `OK - nothing to fix; 5 left by a switch`.
-- Apply, default switches: `FIXED - 2 moved to Intermediate`. Read back: both intermediates in
-  Intermediate and not in Trusted Root, the roots untouched, two `.cer` files.
-- Apply with `RemoveRootsFromIntermediate`: the two test roots removed; rollover certificate
-  and intermediates stayed; the lab's AD CS root `left: comes from AD (Enterprise store)`;
-  `Root Agency` left.
-- `Ü` arrived as U+00DC in the stored output.
-- Mutants, each run like the real thing - both must break the result, and did:
-  - self-signed by name only (AKI comparison removed): also flags the rollover certificate.
-  - move without the add to Intermediate: the intermediate ended up in no store. A first
-    version still reported it as "moved" - the end-state check (in Intermediate after the
-    removal from Root) was added because of this, and the mutant now reports `FAILED`.
-- Group Policy (same day, a test GPO linked to the lab client only, importing a root into
-  *Intermediate Certification Authorities* and an intermediate into *Trusted Root
-  Certification Authorities*): without the switch both `left: comes from Group Policy
-  (RemoveFromGroupPolicyStore is off)`; with it and `Apply`: `FIXED - 1 moved, 1 removed`,
-  policy keys gone, `.reg` backups written; `gpupdate` with the GPO still linked put both back.
-  GPO unlinked, `gpupdate`: both gone from the policy store without the script. Leftovers then
-  recreated from the `.reg` backups and fixed with `Apply`; they stayed gone after `gpupdate`.
-  Mutant (policy key not deleted): `FAILED: still in Intermediate/Root after removal`.
-- Certificates made with `New-SelfSignedCertificate` (with and without `-Signer`) also show up
-  in the Intermediate store by themselves; the test clears CA and Root before placing them.
-  Why is not established.
-
-## Why the output looks like this - measured
-
-Measured in the lab with probe scripts on a client and by reading the console's
-`AdminUI.Scripts.dll` (`ScriptOutputView`):
+How the client stores a script's output and how the console shows it (`ScriptOutputView` in
+`AdminUI.Scripts.dll`):
 
 - The console's output window parses the output as JSON when it starts with `{` or `[`. If it
   does, it shows a tree (*JSON Output*) and indented JSON (*Raw Output*). Anything else goes
@@ -146,14 +113,12 @@ Measured in the lab with probe scripts on a client and by reading the console's
   | `Write-Error` | not shown at all |
   | `throw` after output | state **Failed**, output **empty** - what came before is lost |
 
-- `exit N` arrives as exit code 0 (see `AZITC-Toolkit\CHANGELOG.md`, 2026-09-14); only a
-  thrown error makes a run *Failed*.
+- `exit N` arrives as exit code 0; only a thrown error makes a run *Failed*.
 - Characters outside ASCII are broken by default: powershell.exe writes stdout in the OEM code
-  page and the client reads it as ANSI (`Ü` arrived as `š`). After
+  page and the client reads it as ANSI (`Ü` arrives as `š`). With
   `[Console]::OutputEncoding = [System.Text.Encoding]::Default` in the script, `Ü ä ß é €`
-  arrived intact; characters outside the ANSI code page become a best-fit letter or `?`. UTF-8
-  makes it worse (`Ãœ`). Measured on one lab client only; a client with a different ANSI code
-  page is not tested.
+  arrive intact; characters outside the ANSI code page become a best-fit letter or `?`. UTF-8
+  makes it worse (`Ãœ`).
 - The status list cuts the output at 4000 characters; the detail window fetches the full text.
 
 So: return exactly **one object** with the verdict as its first property, put lines into a

@@ -32,8 +32,8 @@ Everything is Windows PowerShell 5.1; files are UTF-8 with BOM, CRLF.
 
 ## How a script reaches the client
 
-Two transports, both through the AdminService on the SMS Provider, both verified on a real
-site (CB 2509, 2026-09-11):
+Two transports, both through the AdminService on the SMS Provider (ConfigMgr current branch
+2509):
 
 1. **`POST /AdminService/v1.0/Device(<id>)/AdminService.RunScript`** with body `{ "ScriptGuid": "..." }`.
    That is the whole contract: the action has exactly one parameter, and any other property in
@@ -76,7 +76,7 @@ on any machine that reaches the SMS Provider (the admin workstation is the natur
 #    recreates when a parameter set changed, approves where the author may approve
 .\Publish-AZITCTKScripts.ps1 -SkipCertificateCheck -WhatIf        # provider: the console's connection history
 .\Publish-AZITCTKScripts.ps1 -SkipCertificateCheck
-.\Publish-AZITCTKScripts.ps1 -SmsProvider cm01.customer.example    # or name it
+.\Publish-AZITCTKScripts.ps1 -SmsProvider cm01.contoso.com        # or name it
 
 # 2. the right-click action into every console that should have it (asks for elevation itself)
 .\Install-AZITCTKConsoleExtension.ps1
@@ -113,13 +113,12 @@ hierarchy* has to be off, as for every file-based extension.
 stays empty and the Action script would run without any. The console does that parsing on the
 client side. What works from a script is the provider's static method
 `SMS_Scripts.CreateScripts` (also on the `/wmi` route) with `ParamsDefinition` and
-`ParameterlistXML` supplied; the XML shapes are in `CHANGELOG.md` under 2026-09-11 and were
-taken from the console's own serializer and from the validator's XPath expressions, not
-guessed. Timeouts: `New-CMScript` cannot set one, `Set-CMScript` neither, a WMI `Put` is
-refused; the bound action `SMS_Scripts(<guid>)/AdminService.UpdateScript` can.
+`ParameterlistXML` supplied. `ParamsDefinition` is stored as base64 (UTF-8 of the XML); the
+site's validator (`fnValidateRunScriptParameters`) reads `/ScriptParameters//ScriptParameter`
+with `@Name @FriendlyName @Type @Description @IsRequired @IsHidden @DefaultValue`,
+`./Values/Value` and `./Validators/*` (`IntegerValidator`, `StringValidator`); types are
+`System.String`, `System.Int32` and `System.Boolean`. Every run-time `<ScriptParameter>` needs
+`ParameterDataType`. `New-TKScriptParameterXml` builds both strings the way the console does.
+Timeouts: `New-CMScript` cannot set one, `Set-CMScript` neither, a WMI `Put` is refused; the bound action `SMS_Scripts(<guid>)/AdminService.UpdateScript` can.
 
-## Status
-
-See `CHANGELOG.md`. Steps 1-4 are done: seven scripts in the site, approved and run end to end on the lab
-device; the window (Software, Logs, Client with Overview / Services / Processes / Cache /
-Actions) and the console action are installed on the lab console.
+Changes per release: `CHANGELOG.md`.
