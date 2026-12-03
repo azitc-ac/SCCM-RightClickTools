@@ -15,7 +15,7 @@
       Get-TKSoftware              - convenience: run the Get script and return item objects
       Invoke-TKSoftwareAction     - convenience: run the Action script
 
-    WHAT WAS VERIFIED ON A REAL SITE (CB 2509, provider 5.2509.1036, 2026-09-11)
+    ADMINSERVICE BEHAVIOUR THE TRANSPORT RELIES ON (ConfigMgr current branch 2509)
 
     * POST Device(<id>)/AdminService.RunScript accepts exactly ONE body property, "ScriptGuid".
       Any other property - ScriptParameters, ScriptVersion - is answered with HTTP 400. The
@@ -37,11 +37,11 @@
       against the script's ParamsDefinition (CLR function fnValidateRunScriptParameters).
       The format string itself is a literal in AdminUI.Scripts.dll.
     * Not approved: RunScript answers 403 with an empty body; InitiateClientOperationEx answers
-      500 (SMSProv.log: "Script is not approved."). ApprovalState 3 = approved (the site's own
+      500 (SMSProv.log: "Script is not approved."). ApprovalState 3 = approved (the built-in
       CMPivot script carries 3), 0 = waiting, 1 = denied.
-    * ScriptResult(OperationId=<unknown>) answers 400, not 404. Results are also queryable as
-      entities with documented fields: v1.0/DeviceScriptRunDetails and v1.0/ScriptStatus, both
-      filtered by ClientOperationId (ScriptExecutionState, ScriptExitCode, ScriptOutput).
+    * ScriptResult(OperationId=<unknown>) answers 400, not 404. The documented v1.0 entities
+      DeviceScriptRunDetails and ScriptStatus are declared in $metadata but can answer 404;
+      results are read from wmi/SMS_ScriptsExecutionStatus instead.
     * On the /wmi route a GET by key returns { "value": [ {...} ] } like a collection, and lazy
       properties (Script, ParamsDefinition, ParameterlistXML) are only filled on a GET by key.
     * Windows PowerShell 5.1: a scriptblock in ServerCertificateValidationCallback fails on the
@@ -248,7 +248,7 @@ function Get-TKRunScriptMetadata {
     .SYNOPSIS
         Returns the RunScript / RunScriptSimulation actions and the ScriptResult function from the
         v1.0 $metadata, plus the SMS_Scripts and SMS_ClientOperation entries from the wmi $metadata.
-        On the reference site the RunScript action has the single parameter ScriptGuid.
+        The RunScript action declares a single parameter, ScriptGuid.
     #>
     [CmdletBinding()]
     param()
@@ -372,7 +372,7 @@ function ConvertFrom-TKScriptOutput {
     <#
     .SYNOPSIS
         Turns the stored ScriptOutput back into the text the script wrote.
-        Observed: the site keeps the JSON-escaped body of the output string WITHOUT the
+        The site keeps the JSON-escaped body of the output string WITHOUT the
         surrounding quotes - a script that printed {"a":1} is stored as {\"a\":1}. A JSON array
         of lines ("[\"line\",...]") is joined with newlines.
     #>
@@ -412,7 +412,7 @@ function Start-TKScript {
         if ($Parameters.Count -gt 0) { $Transport = 'ClientOperation' } else { $Transport = 'RunScript' }
     }
     if ($Transport -eq 'RunScript' -and $Parameters.Count -gt 0) {
-        throw 'The RunScript action accepts only ScriptGuid (verified: any other property is HTTP 400). Use -Transport ClientOperation for parameters.'
+        throw 'The RunScript action accepts only ScriptGuid; any other property is answered with HTTP 400. Use -Transport ClientOperation for parameters.'
     }
 
     $operationId = $null
@@ -454,7 +454,7 @@ function Get-TKScriptRunResult {
         One look at the result of a client operation on one device. $null while nothing is there.
         Reads wmi/SMS_ScriptsExecutionStatus (ScriptExecutionState, ScriptExitCode, ScriptOutput,
         State, LastUpdateTime). The v1.0 sets DeviceScriptRunDetails / ScriptStatus are declared
-        in $metadata but answer 404 on this site, whatever the query.
+        in $metadata but can answer 404 whatever the query, so they are not used.
     #>
     [CmdletBinding()]
     param(
@@ -697,9 +697,8 @@ function Approve-TKScript {
 
 # The Type codes of SMS_ClientOperation.InitiateClientOperation, read from the console's
 # enum Microsoft.ConfigurationManagement.ManagementProvider.ClientActionType. 135
-# (RequestScriptExecution) is the one this library verified first, 13 was verified on
-# the lab device: BgbAgent received the task 8 s after the call, AppDiscovery evaluated
-# every deployment 15 s after it.
+# (RequestScriptExecution) runs a script; the notifications below reach the client's
+# BgbAgent within seconds, and the client acts on them shortly after.
 $script:TKClientActionTypes = @{
     MachinePolicy      = 8     # ClientNotificationRequestMachinePolicyNow
     UserPolicy         = 9     # ClientNotificationRequestUsersPolicyNow
@@ -1028,8 +1027,8 @@ function Get-TKDeploymentTypeRequirementNames {
     .SYNOPSIS
         Rule id -> display name of a deployment type's requirement rules, read from the site's
         SMS_DeploymentType.SDMPackageXML (lazy: GET by CI_ID). The client logs only the rule id
-        ("Rule_28517d35-…" in DCMReporting.log); the digest carries the text the console shows,
-        "Free Disk Space of system drive Greater than 999999999 MB".
+        ("Rule_<guid>" in DCMReporting.log); the digest carries the text the console shows,
+        e.g. "Free Disk Space of system drive Greater than 500 MB".
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string]$DtModelName, [int]$Revision = 0)
@@ -1230,7 +1229,7 @@ function Format-TKTroubleshoot {
 
 . .\AZITC-TK-AdminService.ps1
 
-Connect-TKAdminService -SmsProvider 'cm01.corp.local' -SkipCertificateCheck -Verbose
+Connect-TKAdminService -SmsProvider 'cm01.contoso.local' -SkipCertificateCheck -Verbose
 
 # 1. See what the site offers (RunScript has only ScriptGuid; parameters go through InitiateClientOperationEx):
 Get-TKRunScriptMetadata
@@ -1243,7 +1242,7 @@ $sw.Items | Out-GridView -Title "Software on $($sw.Host)"
 $e = $sw.Items | Where-Object Name -like '7-Zip*' | Select-Object -First 1
 Invoke-TKSoftwareAction -DeviceName 'PC0001' -Action Inspect -Key $e.Key
 
-# 4. Uninstall (lab device!) and force re-evaluation:
+# 4. Uninstall (test device only!) and force re-evaluation:
 Invoke-TKSoftwareAction -DeviceName 'PC0001' -Action Uninstall -Key $e.Key -ReEvaluate
 
 ============================================================================

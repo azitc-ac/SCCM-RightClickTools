@@ -28,8 +28,8 @@
 
 .EXAMPLE
     .\Publish-AZITCTKScripts.ps1 -WhatIf                                   # provider from the console's history
-    .\Publish-AZITCTKScripts.ps1 -SmsProvider cm01.customer.example -WhatIf
-    .\Publish-AZITCTKScripts.ps1 -SmsProvider cm01.customer.example -SkipCertificateCheck
+    .\Publish-AZITCTKScripts.ps1 -SmsProvider cm01.contoso.com -WhatIf
+    .\Publish-AZITCTKScripts.ps1 -SmsProvider cm01.contoso.com -SkipCertificateCheck
 
 .NOTES
     Author : Alexander Zarenko IT Consulting (AZITC)

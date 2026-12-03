@@ -15,11 +15,11 @@
     Written to run as a ConfigMgr "Run Script" and to be readable in the console's script output
     window. That window shows a tree plus an indented "Raw Output" only when the output is JSON;
     any other text is shown as one line, with line breaks as literal \r\n and Write-Host lines
-    glued together by spaces (measured in the lab, see README.md). So the script writes
+    glued together by spaces (see README.md). So the script writes
     exactly one object - the client turns it into JSON - with the verdict first, one line per
     certificate, and nothing else: no Write-Host, no Write-Warning, no second pipeline object.
     It never throws either: a script that throws is shown as Failed with an EMPTY output - even
-    what it wrote before the error is gone (measured) - so errors go into the object.
+    what it wrote before the error is gone - so errors go into the object.
 
     "Self-signed" means: subject and issuer are the same name AND the Authority Key Identifier is
     absent or equal to the Subject Key Identifier. A name comparison alone would call a CA key
@@ -178,7 +178,7 @@ $result = [ordered]@{
 }
 
 # The client reads the script's stdout as ANSI while powershell.exe writes it in the OEM code
-# page: measured, U+00DC arrived as U+0161. With the ANSI code page set here, umlauts, accents and
+# page, so U+00DC arrives as U+0161. With the ANSI code page set here, umlauts, accents and
 # the euro sign arrive intact; characters outside it become a best-fit letter or '?'.
 try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch { }
 
@@ -296,7 +296,7 @@ try {
     # The verdict is about what this script acts on. What a switch leaves out, and certificates
     # from Group Policy or AD, are notes behind it: an Enterprise CA publishes its own certificate
     # to the AIA container, so on a domain member the root of an AD CS sits in the Intermediate
-    # store through the Enterprise store (measured in the lab) - by design of AD CS.
+    # store through the Enterprise store - by design of AD CS.
     if (-not $Apply) {
         if ($toDo -gt 0) { $verdict = 'FOUND - {0} to fix (report only, nothing changed)' -f $toDo }
         else { $verdict = 'OK - nothing to fix' }

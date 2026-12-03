@@ -47,7 +47,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# The version lives in VERSION next to this file; a pre-commit hook raises it with every commit.
+# The version is read from the VERSION file next to this script and shown in the title.
 $toolVersion = '0.0'
 $versionFile = Join-Path -Path $PSScriptRoot -ChildPath 'VERSION'
 if (Test-Path -LiteralPath $versionFile) { $fileVersion = (Get-Content -LiteralPath $versionFile -TotalCount 1).Trim(); if ($fileVersion) { $toolVersion = $fileVersion } }
@@ -663,16 +663,14 @@ function Show-Error {
 # CCM_Application.EvaluationState, phrased the way the console phrases the same
 # situations.
 #
-# 0-12 were read from the client SDK documentation when this window was built.
-# 13 and above have never been seen on a site: 14-28 are the published SDK list,
-# and the tooltip of such a cell says so, because a plain number told the reader
-# nothing at all and an unconfirmed sentence at least points somewhere.
+# 0-12 follow the client SDK documentation. 14-28 are taken from the published SDK
+# list and marked as unverified in the tooltip, so a cell shows a sentence instead
+# of a bare number.
 #
-# 13 is the one value this repo and that list disagree on - the list reads
-# "enforced, soft reboot pending", a finished installation, while this table and
-# the watch loop of AZITC-TK-CMApp-Action call it a failure. The repo's own
-# reading stands until a client reports a 13, because flipping it would also
-# flip a red light to amber and end the watch loop later. See CHANGELOG.
+# 13: the published list reads "enforced, soft reboot pending", a finished
+# installation, while this table and the watch loop of AZITC-TK-CMApp-Action treat
+# it as a failure; the tooltip names the difference. Reading it as a finished run
+# would turn a red cell amber and end the watch loop later.
 $script:EvalText = @{
     0  = 'No state reported'
     1  = 'In the wanted state'
@@ -688,7 +686,7 @@ $script:EvalText = @{
     11 = 'Installing dependencies'
     12 = 'Installing'
     13 = 'Ran and failed'
-    # --- from here down: the published list, not seen on a site ---
+    # --- from here down: the published SDK list, unverified ---
     14 = 'Ran, reboot required'
     15 = 'An update is waiting to be installed'
     16 = 'Evaluation failed'
@@ -706,7 +704,7 @@ $script:EvalText = @{
     28 = 'Waiting for a network connection'
 }
 
-# Nobody here has watched a client report one of these; the tooltip says so.
+# Taken from the SDK list only; the tooltip marks them as unverified.
 $script:EvalUnverified = 14..28
 
 function Get-TKEvalText {
@@ -720,8 +718,8 @@ function Get-TKEvalText {
 function Get-TKEvalTip {
     param([int]$State)
     $tip = '{0} - CCM_Application.EvaluationState = {1}' -f (Get-TKEvalText -State $State), $State
-    if ($State -eq 13) { $tip += ' - never seen on a site, and the published SDK list reads it as a finished run waiting for a reboot instead' }
-    elseif ($script:EvalUnverified -contains $State) { $tip += ' - meaning taken from the published SDK list, never seen on a site' }
+    if ($State -eq 13) { $tip += ' - the published SDK list reads it as a finished run waiting for a reboot instead' }
+    elseif ($script:EvalUnverified -contains $State) { $tip += ' - meaning taken from the published SDK list (unverified)' }
     elseif (-not $script:EvalText.ContainsKey($State)) { $tip += ' - no meaning known for this value' }
     return $tip
 }
@@ -769,13 +767,13 @@ function Get-TKDeploymentVerdict {
     param([string]$InstallState, [string]$ResolvedState, [int]$EvaluationState)
 
     # NotUpdated = installed with an older revision of the deployment type; the client treats
-    # that as compliant and runs nothing on its own (measured 2026-09-16), so the target is reached
+    # that as compliant and runs nothing on its own, so the target is reached
     $installed = ($InstallState -in 'Installed', 'NotUpdated')
     if ($ResolvedState -eq 'None' -or [string]::IsNullOrWhiteSpace($ResolvedState)) { return 'not targeted' }
     if ($ResolvedState -eq 'Available' -and -not $installed) { return 'offered' }
-    # Display only, so the states that were never observed may be used here: a
-    # colour that turns out wrong costs a glance. The watch loop on the client
-    # keeps to the two values this site has actually seen.
+    # Display only, so the unverified states from the SDK list are used here as well:
+    # a wrong colour costs a glance. The watch loop on the client ends only on the
+    # documented failure values 4 and 13.
     if ($EvaluationState -in @(4, 13, 16, 24, 25)) { return 'Failed' }
     if ($EvaluationState -in @(3, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28)) { return 'Pending' }
 
