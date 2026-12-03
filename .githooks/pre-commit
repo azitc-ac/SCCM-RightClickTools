@@ -2,7 +2,7 @@
 # Raise the last number in AZITC-Toolkit/VERSION with every commit; the window shows it in
 # its title. A VERSION already staged (a deliberate jump) is left alone.
 #
-# Activate once per clone:  git config core.hooksPath .githooks
+# Activate once per working copy:  sh .githooks/installieren.sh
 cd "$(git rev-parse --show-toplevel)" || exit 1
 f=AZITC-Toolkit/VERSION
 if git diff --cached --quiet -- "$f"; then

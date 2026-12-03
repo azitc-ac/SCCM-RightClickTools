@@ -11,9 +11,8 @@ file-based, one folder per tool. Both need Windows PowerShell 5.1 and a console.
 Besides the two console extensions, [`RunScripts\`](RunScripts/README.md) holds stand-alone
 scripts for the console's **Run Script** action - currently `Repair-MisplacedCACertificate.ps1`
 (moves intermediates out of Trusted Root; roots in the Intermediate store optional, as check
-boxes in the Run Script wizard) - together with what
-was measured about how the console shows a script's output and how to write one that stays
-readable there.
+boxes in the Run Script wizard) - together with how the console shows a script's output and how
+to write one that stays readable there.
 
 ## Installing
 
@@ -52,11 +51,10 @@ read from the console's own `XmlStorage\ConsoleRoot`:
 
 ## Repository notes
 
-`AZITC-Toolkit\CHANGELOG.md` is the dated log of what was built, measured and found on a
-real site. All `.ps1` files are UTF-8 with BOM and CRLF. The
-toolkit's version (`AZITC-Toolkit\VERSION`, shown in the window title) is raised with every
-commit by the pre-commit hook in `.githooks` - `git config core.hooksPath .githooks` once per
-clone.
+`AZITC-Toolkit\CHANGELOG.md` lists what changed per release. All `.ps1` files are UTF-8 with
+BOM and CRLF. The toolkit's version (`AZITC-Toolkit\VERSION`, shown in the window title) is
+raised with every commit by the pre-commit hook in `.githooks`; activate the repository hooks
+once per working copy with `sh .githooks/installieren.sh`.
 
 Author: Alexander Zarenko IT Consulting (AZITC).
 
