@@ -1,5 +1,16 @@
 ﻿# Changelog - AZITC Toolkit
 
+## 2026-12-22 - Software tab: deadline correct across a daylight saving change
+
+- The **Deadline (UTC)** column of the Software tab was one hour off when the deadline and the
+  day it was read lay on different sides of a daylight saving change (a March deadline read in
+  September). `AZITC-TK-Software-Get.ps1` now converts it the way the troubleshooter does:
+  the ClientSDK digits are UTC plus the device's offset on the day they are read.
+
+All eight client Run Scripts change, so their hashes change: the scripts need approving again.
+
+To do: run `update.ps1`, then approve the eight `AZITC-TK-` scripts again.
+
 ## 2026-11-13 - boolean Run Script parameters travel as 1/0
 
 `New-TKScriptContent` now sends a `System.Boolean` parameter as `1` / `0`, the way the console

@@ -121,4 +121,8 @@ with `@Name @FriendlyName @Type @Description @IsRequired @IsHidden @DefaultValue
 `ParameterDataType`. `New-TKScriptParameterXml` builds both strings the way the console does.
 Timeouts: `New-CMScript` cannot set one, `Set-CMScript` neither, a WMI `Put` is refused; the bound action `SMS_Scripts(<guid>)/AdminService.UpdateScript` can.
 
+Tests: `powershell.exe -ExecutionPolicy Bypass -File .\Tests\Test-ClientSdkTimes.ps1` checks
+the ClientSDK time conversion that the client scripts share, with deadlines on both sides of a
+daylight saving change; it needs no site.
+
 Changes per release: `CHANGELOG.md`.

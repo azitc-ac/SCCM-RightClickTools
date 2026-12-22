@@ -58,7 +58,7 @@ function Write-TKLog {
     try {
         if (-not (Test-Path -LiteralPath $TKLogDir)) { New-Item -ItemType Directory -Path $TKLogDir -Force | Out-Null }
         $file = Join-Path -Path $TKLogDir -ChildPath 'AZITC-Toolkit.log'
-        if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -gt 2MB) { Move-Item -LiteralPath $file -Destination ($file -replace '\.log$', '.lo_') -Force }
+        if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -gt 2MB) { Move-Item -LiteralPath $file -Destination ($file -replace '\.log$', '.lo_') -Force } # file, not a folder
         $now = Get-Date
         $bias = -[int]([TimeZoneInfo]::Local.GetUtcOffset($now).TotalMinutes)
         $line = '<![LOG[{0}]LOG]!><time="{1}{2}" date="{3}" component="{4}" context="" type="{5}" thread="{6}" file="">' -f $Message, $now.ToString('HH:mm:ss.fff'), ('{0:+000;-000}' -f $bias), $now.ToString('MM-dd-yyyy'), $Component, $Type, $PID
@@ -87,21 +87,19 @@ function ToIso {
 }
 function ToIsoLocalDigits {
     # The ClientSDK (CCM_Application times), CCM_Scheduler_History and CCM_ExecutionRequestEx
-    # store the clock with a "+000" offset: raw "20260914192223.000000+000" while AppDiscovery.log
-    # shows 19:22:21 local, and a 13:27 local deadline that the site holds as 11:27 UTC. The
-    # digits are UTC plus the offset the device has TODAY, not the offset of that date: a
-    # deadline the site holds as 18:49 UTC in March (CET, +1) came back in September (CEST, +2)
-    # as 20:49 digits - a customer's report showed the header deadline one hour after the policy
-    # section's. Reading the digits as local time of that date gave 19:49; subtracting today's
-    # offset gives 18:49. CIM reads "+000" as UTC and hands over a shifted DateTime: back to the
-    # digits, then subtract today's offset.
-    param($Value)
+    # return times with a "+000" offset, but the digits are not UTC: they are UTC plus the
+    # offset the device has on the day the value is read, not the offset of the date itself.
+    # Across a daylight saving change, reading them as local time of that date is one hour
+    # off. CIM reads "+000" as UTC and hands over a shifted DateTime: back to the digits,
+    # then subtract the offset of the reading day.
+    # Kept identical in AZITC-TK-Software-Get.ps1 and AZITC-TK-CMApp-Troubleshoot.ps1.
+    param($Value, [datetime]$Now = [datetime]::Now, [TimeZoneInfo]$Zone = [TimeZoneInfo]::Local)
     if ($null -eq $Value) { return '' }
     try {
         $d = [datetime]$Value; if ($d.Year -lt 1980) { return '' }
         if ($d.Kind -eq 'Local') { $d = $d.ToUniversalTime() }
         $digits = [datetime]::SpecifyKind($d, 'Utc')
-        return $digits.Subtract([TimeZoneInfo]::Local.GetUtcOffset([datetime]::Now)).ToString('s')
+        return $digits.Subtract($Zone.GetUtcOffset($Now)).ToString('s')
     } catch { return [string]$Value }
 }
 function ToIsoLocalClock {
@@ -399,7 +397,7 @@ function Read-CmSetting {
             }
             'RegistryKey' {
                 # Is64Bit="true": the client reads the 64-bit view only. Is64Bit="false" ("32-bit
-                # application"): the client accepted the key in either view on the lab client
+                # application"): the client accepted the key in either view
                 # (5.00.9141) - tested with the key in the 32-bit view only and in the 64-bit view
                 # only, discovered both times. Evaluated the same way here: 32-bit view first.
                 $is64 = ([string]$Node.GetAttribute('Is64Bit') -eq 'true')
@@ -888,7 +886,7 @@ if (-not $app) {
         foreach ($a in $arp) { $v = & $verOf $a.DisplayVersion; if ($null -eq $v -or $null -eq $appVer) { $arpUnknown += $a } elseif ($v -lt $appVer) { $arpOlder += $a } else { $arpSame += $a } }
         if ($detErr) { Add-Verdict 'Fail' ('The detection of "' + $main.Name + '" rev ' + $main.Revision + ' does not produce a result on this device: ' + $dres + '. The client reports such an app as failed/unknown and never as installed.') 'Fix the detection method (a script must exit 0 and write to stdout only when installed; nothing on stderr).' }
         elseif ($app.InstallState -eq 'NotUpdated') {
-            # Installed, but with an older revision of the deployment type. Seen on a customer
+            # Installed, but with an older revision of the deployment type. Seen on a
             # client with the window open and ServiceWindowManager saying "can run": the client
             # does nothing - AppIntentEval reads the new revision as "Current State = Installed",
             # compliant, so a required deployment has nothing to enforce. NotUpdated is Software
@@ -979,9 +977,9 @@ if (-not $app) {
             # An Available deployment someone started in Software Center: the client
             # does not "want" the app (ResolvedState stays Available), so nothing is
             # pending - but the run that just happened ended in 0x87D00324, and that
-            # is what the person who pressed Install wants to read. Until 2026-10-23
-            # this landed in the "nothing is wanted here - consistent" branch below
-            # and the report said OK over a failed installation.
+            # is what the person who pressed Install wants to read. Without this
+            # branch the case would land in the "nothing is wanted here - consistent"
+            # branch below, and the report would say OK over a failed installation.
             $la = $main.Attempts[-1]
             $arpText = $(if ($arp.Count -gt 0) { 'Add/Remove Programs lists ' + (($arp | ForEach-Object { $_.DisplayName + ' ' + $_.DisplayVersion + $(if ($_.WindowsInstaller) { ' (MSI)' } else { ' (non-MSI)' }) }) -join ', ') + '.' } else { 'Add/Remove Programs has no matching entry at all.' })
             Add-Verdict 'Fail' ('The installer ran with exit ' + $la.ExitCode + ' (' + $la.Seconds + ' s, ' + (L $la.StartUtc) + ') and the detection afterwards found nothing - that is 0x87D00324. The deployment is Available, so the client is not going to retry on its own; somebody started this run from Software Center. Evaluated now: ' + $clauseText + '. ' + $arpText) 'The package installs something the rule does not look for (other key, other path, other version). Align the detection with what the installer really writes - the Add/Remove Programs entry above names the key - then publish the application again.'

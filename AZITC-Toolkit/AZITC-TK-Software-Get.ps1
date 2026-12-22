@@ -34,7 +34,7 @@ function Write-TKLog {
     try {
         if (-not (Test-Path -LiteralPath $TKLogDir)) { New-Item -ItemType Directory -Path $TKLogDir -Force | Out-Null }
         $file = Join-Path -Path $TKLogDir -ChildPath 'AZITC-Toolkit.log'
-        if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -gt 2MB) { Move-Item -LiteralPath $file -Destination ($file -replace '\.log$', '.lo_') -Force }
+        if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -gt 2MB) { Move-Item -LiteralPath $file -Destination ($file -replace '\.log$', '.lo_') -Force } # file, not a folder
         $now = Get-Date
         $bias = -[int]([TimeZoneInfo]::Local.GetUtcOffset($now).TotalMinutes)
         $line = '<![LOG[{0}]LOG]!><time="{1}{2}" date="{3}" component="{4}" context="" type="{5}" thread="{6}" file="">' -f $Message, $now.ToString('HH:mm:ss.fff'), ('{0:+000;-000}' -f $bias), $now.ToString('MM-dd-yyyy'), $Component, $Type, $PID
@@ -102,6 +102,24 @@ function Get-ArpEntries {
     return $list.ToArray()
 }
 
+function ToIsoLocalDigits {
+    # The ClientSDK (CCM_Application times), CCM_Scheduler_History and CCM_ExecutionRequestEx
+    # return times with a "+000" offset, but the digits are not UTC: they are UTC plus the
+    # offset the device has on the day the value is read, not the offset of the date itself.
+    # Across a daylight saving change, reading them as local time of that date is one hour
+    # off. CIM reads "+000" as UTC and hands over a shifted DateTime: back to the digits,
+    # then subtract the offset of the reading day.
+    # Kept identical in AZITC-TK-Software-Get.ps1 and AZITC-TK-CMApp-Troubleshoot.ps1.
+    param($Value, [datetime]$Now = [datetime]::Now, [TimeZoneInfo]$Zone = [TimeZoneInfo]::Local)
+    if ($null -eq $Value) { return '' }
+    try {
+        $d = [datetime]$Value; if ($d.Year -lt 1980) { return '' }
+        if ($d.Kind -eq 'Local') { $d = $d.ToUniversalTime() }
+        $digits = [datetime]::SpecifyKind($d, 'Utc')
+        return $digits.Subtract($Zone.GetUtcOffset($Now)).ToString('s')
+    } catch { return [string]$Value }
+}
+
 function Resolve-SidName {
     param([string]$Sid)
     try {
@@ -135,17 +153,7 @@ try {
     # Second Get-CimInstance call materialises lazy properties of CCM_Application.
     $ccmApps = Get-CimInstance -Namespace 'root\ccm\ClientSDK' -ClassName 'CCM_Application' -ErrorAction Stop | Get-CimInstance -ErrorAction Stop
     foreach ($a in $ccmApps) {
-        # The ClientSDK stores the local clock with a "+000" offset (raw "20260831132700.000000+000"
-        # for a 13:27 local deadline that the site holds as 11:27 UTC), so CIM hands over a
-        # DateTime shifted by the zone offset. Undo that: back to the digits, read them as local.
-        $deadline = ''
-        if ($a.Deadline) {
-            try {
-                $d = [datetime]$a.Deadline
-                if ($d.Kind -eq 'Local') { $d = $d.ToUniversalTime() }
-                $deadline = [datetime]::SpecifyKind($d, 'Local').ToUniversalTime().ToString('s')
-            } catch { $deadline = [string]$a.Deadline }
-        }
+        $deadline = ToIsoLocalDigits $a.Deadline
         $apps.Add([pscustomobject]@{
             Id  = [string]$a.Id
             Rev = [string]$a.Revision
