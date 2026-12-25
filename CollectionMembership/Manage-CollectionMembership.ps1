@@ -1,6 +1,5 @@
 ﻿param(
     [string]$CollectionID       = "",
-    [string]$CollectionName     = "",
     [string]$PatternRequired    = "ins-req-dev-*",
     [string]$PatternAvailable   = "ins-avl-dev-*",
     [string]$SiteCode           = "",
@@ -58,6 +57,7 @@ $strings = @{
         StatusSaved        = 'Gespeichert  --  {0} Änderung(en) übernommen'
         ModuleNotFound     = 'ConfigurationManager-Modul nicht gefunden. Bitte die AdminConsole auf diesem Computer installieren.'
         NoSiteCode         = 'Site Code konnte nicht ermittelt werden.'
+        CollNotFound       = 'Device Collection {0} wurde nicht gefunden oder ist für dieses Konto nicht sichtbar.'
     }
     en = @{
         FormTitle          = 'Collection membership: {0}'
@@ -104,6 +104,7 @@ $strings = @{
         StatusSaved        = 'Saved  --  {0} change(s) applied'
         ModuleNotFound     = 'ConfigurationManager module not found. Please install the AdminConsole on this computer.'
         NoSiteCode         = 'Could not determine site code.'
+        CollNotFound       = 'Device collection {0} was not found or is not visible to this account.'
     }
 }
 
@@ -151,6 +152,14 @@ function Initialize-CMConnection {
 #endregion
 
 #region Helpers
+# The console passes only the ID. A name on the command line breaks when it ends in a backslash.
+function Resolve-CollectionName {
+    param([string]$ID)
+    $col = Get-CMDeviceCollection -Id $ID -ErrorAction Stop
+    if (-not $col) { throw ($L.CollNotFound -f $ID) }
+    return $col.Name
+}
+
 function fnNewEntry {
     param($col)
     $obj = [PSCustomObject]@{
@@ -174,7 +183,7 @@ function fnRefresh {
 #region Data model
 $script:SiteCode             = ""
 $script:ActiveCollectionID   = $CollectionID
-$script:ActiveCollectionName = $CollectionName
+$script:ActiveCollectionName = ""   # looked up by ID once connected, see Resolve-CollectionName
 
 $script:tabData = @{
     req = @{
@@ -315,7 +324,7 @@ function New-MembershipPanel {
 
 #region Form
 $form = New-Object System.Windows.Forms.Form
-$form.Text          = if ($script:ActiveCollectionName) { $L.FormTitle -f $script:ActiveCollectionName } else { $L.FormTitleNoColl }
+$form.Text          = if ($script:ActiveCollectionID) { $L.FormTitle -f $script:ActiveCollectionID } else { $L.FormTitleNoColl }
 $form.Size          = New-Object System.Drawing.Size(960, 720)
 $form.MinimumSize   = New-Object System.Drawing.Size(720, 540)
 $form.StartPosition = "CenterScreen"
@@ -337,7 +346,7 @@ $txtSelected.Location  = New-Object System.Drawing.Point(168, 10)
 $txtSelected.Width     = 462
 $txtSelected.ReadOnly  = $true
 $txtSelected.BackColor = [System.Drawing.SystemColors]::Window
-$txtSelected.Text      = if ($script:ActiveCollectionName) { "$($script:ActiveCollectionName)  [$($script:ActiveCollectionID)]" } else { $L.NoCollSelected }
+$txtSelected.Text      = if ($script:ActiveCollectionID) { "[$($script:ActiveCollectionID)]" } else { $L.NoCollSelected }
 
 $btnPickColl = New-Object System.Windows.Forms.Button
 $btnPickColl.Text     = "..."
@@ -546,6 +555,12 @@ $btnLoad.Add_Click({
             $script:SiteCode = Initialize-CMConnection -SC $SiteCode
         } else {
             Set-Location "$($script:SiteCode)`:" -ErrorAction Stop
+        }
+
+        if (-not $script:ActiveCollectionName) {
+            $script:ActiveCollectionName = Resolve-CollectionName -ID $script:ActiveCollectionID
+            $txtSelected.Text = "$($script:ActiveCollectionName)  [$($script:ActiveCollectionID)]"
+            $form.Text = $L.FormTitle -f $script:ActiveCollectionName
         }
 
         $script:tabData.req.Pattern = $patReq

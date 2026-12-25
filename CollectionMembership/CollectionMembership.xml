@@ -8,6 +8,9 @@
 
   The placeholders ##SCRIPT_PATH##, ##EXT_PATH##, ##PATTERN_REQ##, ##PATTERN_AVL##
   are filled in by Install-Extension.ps1 (which also localises the menu entry).
+
+  Only the CollectionID is passed, never the name: a name ending in a backslash would escape
+  its closing quote and swallow the parameters behind it. The script looks the name up.
 -->
 <ActionDescription
     Class="Executable"
@@ -26,6 +29,6 @@
   </ImagesDescription>
   <Executable>
     <FilePath>##EXT_PATH##\nopswindow.exe</FilePath>
-    <Parameters>"##SCRIPT_PATH##" -CollectionID "##SUB:CollectionID##" -CollectionName "##SUB:Name##" -PatternRequired "##PATTERN_REQ##" -PatternAvailable "##PATTERN_AVL##"</Parameters>
+    <Parameters>"##SCRIPT_PATH##" -CollectionID "##SUB:CollectionID##" -PatternRequired "##PATTERN_REQ##" -PatternAvailable "##PATTERN_AVL##"</Parameters>
   </Executable>
 </ActionDescription>

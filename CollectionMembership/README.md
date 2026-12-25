@@ -74,7 +74,8 @@ Remove-Item "$cp\extensions\RightClickTools\nopswindow.exe" -Force
 - **Action schema** (`Class="Executable"`): the elements are `<FilePath>` and `<Parameters>`.
   Unknown elements or attributes make the console **drop the action silently**.
 - All `.ps1` files are saved as **UTF-8 with BOM** (otherwise PowerShell 5.x mangles umlauts).
-- Run-time tokens the console replaces: `##SUB:CollectionID##`, `##SUB:Name##`.
+- Run-time token the console replaces: `##SUB:CollectionID##`. The name is not passed, the
+  dialog looks it up by the ID: a name ending in a backslash would break the command line.
 - The dialog's own texts live in a `$strings` table with a `de` and an `en` set inside
   `Manage-CollectionMembership.ps1`; code, comments and installer messages are English.
 

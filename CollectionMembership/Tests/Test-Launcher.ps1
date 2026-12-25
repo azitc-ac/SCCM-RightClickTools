@@ -42,14 +42,15 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $ext
 $echo = Join-Path $bin 'echo.ps1'
 $body = $ast.ParamBlock.Extent.Text + @'
 
-$result = [ordered]@{ CollectionID = $CollectionID; CollectionName = $CollectionName; PatternRequired = $PatternRequired; PatternAvailable = $PatternAvailable; SiteCode = $SiteCode; Language = $Language }
+$result = [ordered]@{ CollectionID = $CollectionID; PatternRequired = $PatternRequired; PatternAvailable = $PatternAvailable; SiteCode = $SiteCode; Language = $Language }
 $file = Join-Path $PSScriptRoot 'result.json'
 [IO.File]::WriteAllText("$file.tmp", ($result | ConvertTo-Json))
 [IO.File]::Move("$file.tmp", $file)
 '@
 [IO.File]::WriteAllText($echo, $body, (New-Object Text.UTF8Encoding $true))
 
-$names = 'Workstations', 'All Workstations', 'All Managed Devices', 'Büro  München (Test) & Co', "O'Brien; `$env:TEMP", 'A "quoted" name', '- starts with a dash'
+# Values as they travel through a launcher, here in -PatternRequired.
+$names = 'req *', 'Workstations', 'All Workstations', 'All Managed Devices', 'Büro  München (Test) & Co', "O'Brien; `$env:TEMP", 'A "quoted" name', '- starts with a dash'
 $launchers = @(
     @{ Name = 'nopswindow';        Source = $LauncherSource }
     @{ Name = 'AZITC-TK-Launcher'; Source = (Join-Path $toolkit 'AZITC-TK-Launcher.cs') }
@@ -66,7 +67,7 @@ foreach ($launcher in $launchers) {
         Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
         # The command line as the console builds it from CollectionMembership.xml.
         $psi = New-Object Diagnostics.ProcessStartInfo $exe
-        $psi.Arguments = '"{0}" -CollectionID "PS100042" -CollectionName "{1}" -PatternRequired "req *" -PatternAvailable "avl-*"' -f $echo, $name.Replace('"', '\"')
+        $psi.Arguments = '"{0}" -CollectionID "PS100042" -PatternRequired "{1}" -PatternAvailable "avl-*"' -f $echo, $name.Replace('"', '\"')
         $psi.UseShellExecute = $false
         [Diagnostics.Process]::Start($psi).WaitForExit()
 
@@ -74,10 +75,42 @@ foreach ($launcher in $launchers) {
         while (-not (Test-Path -LiteralPath $file) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
         if (-not (Test-Path -LiteralPath $file)) { Report $false "$($launcher.Name): '$name' - the script did not start"; continue }
         $r = [IO.File]::ReadAllText($file) | ConvertFrom-Json
-        $ok = $r.CollectionID -ceq 'PS100042' -and $r.CollectionName -ceq $name -and $r.PatternRequired -ceq 'req *' -and
+        $ok = $r.CollectionID -ceq 'PS100042' -and $r.PatternRequired -ceq $name -and
               $r.PatternAvailable -ceq 'avl-*' -and $r.SiteCode -ceq '' -and $r.Language -ceq 'auto'
-        Report $ok "$($launcher.Name): '$name' arrived as '$($r.CollectionName)', SiteCode '$($r.SiteCode)'"
+        Report $ok "$($launcher.Name): '$name' arrived as '$($r.PatternRequired)', SiteCode '$($r.SiteCode)'"
     }
+}
+
+# --- the command line of CollectionMembership.xml, for any name a collection can have -------
+# Whatever ##SUB:Name## would stand for, the ID and the patterns have to arrive. This fails as
+# soon as the name is on the command line again.
+$exe = Join-Path $bin 'nopswindow.exe'
+$template = ([xml][IO.File]::ReadAllText((Join-Path $extension 'CollectionMembership.xml'))).ActionDescription.Executable.Parameters
+foreach ($name in 'Workstations', 'All Workstations', 'Ends with a backslash\', 'A "quoted" name') {
+    $file = Join-Path $bin 'result.json'
+    Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+    $psi = New-Object Diagnostics.ProcessStartInfo $exe
+    $psi.Arguments = $template.Replace('##SCRIPT_PATH##', $echo).Replace('##SUB:CollectionID##', 'PS100042').Replace('##SUB:Name##', $name).Replace('##PATTERN_REQ##', 'req *').Replace('##PATTERN_AVL##', 'avl-*')
+    $psi.UseShellExecute = $false
+    [Diagnostics.Process]::Start($psi).WaitForExit()
+    $until = (Get-Date).AddSeconds(15)
+    while (-not (Test-Path -LiteralPath $file) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+    if (-not (Test-Path -LiteralPath $file)) { Report $false "action XML: '$name' - the script did not start"; continue }
+    $r = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+    Report ($r.CollectionID -ceq 'PS100042' -and $r.PatternRequired -ceq 'req *' -and $r.PatternAvailable -ceq 'avl-*') "action XML: '$name' - patterns '$($r.PatternRequired)', '$($r.PatternAvailable)'"
+}
+
+# --- the name comes from the ID -----------------------------------------------------------
+$resolve = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Resolve-CollectionName' }, $true)
+if (-not $resolve) { Report $false 'Resolve-CollectionName exists' }
+else {
+    . ([scriptblock]::Create($resolve.Extent.Text))
+    $L = @{ CollNotFound = 'not found: {0}' }
+    function Get-CMDeviceCollection { param($Id) if ($Id -eq 'PS100042') { [pscustomobject]@{ Name = 'Ends with a backslash\' } } }
+    Report ((Resolve-CollectionName -ID 'PS100042') -ceq 'Ends with a backslash\') 'the name is looked up by the ID'
+    $message = ''
+    try { $null = Resolve-CollectionName -ID 'PS1FFFFF' } catch { $message = $_.Exception.Message }
+    Report ($message -ceq 'not found: PS1FFFFF') 'an unknown ID is reported'
 }
 
 # --- the installer replaces an old launcher, also one with a newer date --------------------
