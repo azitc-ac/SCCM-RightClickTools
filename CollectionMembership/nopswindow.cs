@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics;
-using System.Linq;
+using System.Text;
 
 /// <summary>
 /// Startet ein PowerShell-Skript ohne sichtbares Fenster.
+/// Die Konsole uebergibt einzelne Argumente; jedes wird hier wieder in Anfuehrungszeichen
+/// gesetzt, damit ein Collection-Name mit Leerzeichen vollstaendig ankommt.
 /// Kompilierung: csc.exe /out:nopswindow.exe nopswindow.cs
 /// </summary>
 class Program
@@ -19,9 +21,12 @@ class Program
         string scriptPath = args[0];
 
         // Restliche Parameter zusammensetzen
-        string additionalArgs = args.Length > 1
-            ? " " + string.Join(" ", args.Skip(1))
-            : "";
+        StringBuilder additionalArgs = new StringBuilder();
+        for (int i = 1; i < args.Length; i++)
+        {
+            additionalArgs.Append(' ');
+            additionalArgs.Append(Quote(args[i]));
+        }
 
         ProcessStartInfo psi = new ProcessStartInfo
         {
@@ -32,5 +37,16 @@ class Program
         };
 
         Process.Start(psi);
+    }
+
+    // Same as in AZITC-TK-Launcher.cs; Tests\Test-Launcher.ps1 checks both.
+    // Switches (-Name) stay bare so PowerShell binds them; everything else is quoted.
+    static string Quote(string value)
+    {
+        if (value.StartsWith("-") && value.IndexOf(' ') < 0)
+        {
+            return value;
+        }
+        return "\"" + value.Replace("\"", "\\\"") + "\"";
     }
 }

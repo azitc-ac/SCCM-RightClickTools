@@ -65,33 +65,31 @@ foreach ($dir in $scriptDir, $actionDir) {
     }
 }
 
-# Compile nopswindow.exe (unless it exists)
+# Compile nopswindow.exe - always: comparing file times would keep an old launcher when it
+# was built after the date the new source file carries.
 $srcCs  = Join-Path $PSScriptRoot 'nopswindow.cs'
 $dstExe = Join-Path $scriptDir   'nopswindow.exe'
 
 if (Test-Path $srcCs) {
-    if (-not (Test-Path $dstExe)) {
-        $csc = @(
-            'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe',
-            'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $csc = @(
+        'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe',
+        'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
-        if (-not $csc) {
-            Write-Error "C# compiler (csc.exe) not found - .NET Framework 4 is required."
-            exit 1
-        }
-
-        Write-Host "Compiling nopswindow.exe..." -ForegroundColor Yellow
-        & $csc /target:winexe /out:$dstExe $srcCs 2>&1 | ForEach-Object { Write-Host "  $_" }
-
-        if (-not (Test-Path $dstExe)) {
-            Write-Error "Compiling nopswindow.exe failed."
-            exit 1
-        }
-        Write-Host "Created: $dstExe" -ForegroundColor Green
-    } else {
-        Write-Host "nopswindow.exe already exists: $dstExe" -ForegroundColor Gray
+    if (-not $csc) {
+        Write-Error "C# compiler (csc.exe) not found - .NET Framework 4 is required."
+        exit 1
     }
+
+    Write-Host "Compiling nopswindow.exe..." -ForegroundColor Yellow
+    & $csc /nologo /target:winexe "/out:$dstExe" $srcCs 2>&1 | ForEach-Object { Write-Host "  $_" }
+
+    # The exit code, not the file: after a failed build the old one is still there.
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Compiling nopswindow.exe failed."
+        exit 1
+    }
+    Write-Host "Created: $dstExe" -ForegroundColor Green
 } else {
     Write-Warning "nopswindow.cs not found: $srcCs"
 }
