@@ -50,8 +50,15 @@ $strings = @{
         LoadFailedShort    = 'Fehler beim Laden.'
         NoChanges          = 'Keine Änderungen erkannt.'
         SaveConfirm        = "Änderungen für '{0}' speichern?`n`n"
-        SaveAdd            = "Hinzufügen : {0} Collection(s)`n"
-        SaveRemove         = "Entfernen  : {0} Collection(s)`n"
+        SaveAdd            = "Aufnehmen in {0} Collection(s):"
+        SaveAddEffect      = "Folge: Die Geräte aus '{0}' erhalten alles, was für diese Collections bereitgestellt ist."
+        SaveRemove         = "Entfernen aus {0} Collection(s):"
+        SaveRemoveEffect   = "Folge: Die Geräte aus '{0}' verlassen diese Collections, sofern keine andere Regel sie dort hält."
+        SaveMore           = "... und {0} weitere"
+        SaveScale          = 'Das kann viele Geräte betreffen. Im Zweifel mit Nein abbrechen und nachfragen.'
+        ErrorHint          = "Was tun: Prüfen, ob sich die ConfigMgr-Konsole mit dem Standort verbindet, und es noch einmal versuchen. Bleibt der Fehler, diesen Text an die ConfigMgr-Administration geben."
+        TipRequired        = 'Collections, deren Name zum Muster "Pflicht" passt. Üblich: Software wird dort automatisch installiert.'
+        TipAvailable       = 'Collections, deren Name zum Muster "Verfügbar" passt. Üblich: Software wird dort im Softwarecenter angeboten.'
         SaveErrors         = "Abgeschlossen mit Fehlern:`n`n{0}"
         SaveOk             = 'Erfolgreich gespeichert.'
         StatusSaved        = 'Gespeichert  --  {0} Änderung(en) übernommen'
@@ -97,8 +104,15 @@ $strings = @{
         LoadFailedShort    = 'Error while loading.'
         NoChanges          = 'No changes detected.'
         SaveConfirm        = "Save changes for '{0}'?`n`n"
-        SaveAdd            = "Add    : {0} collection(s)`n"
-        SaveRemove         = "Remove : {0} collection(s)`n"
+        SaveAdd            = "Add to {0} collection(s):"
+        SaveAddEffect      = "Effect: the devices in '{0}' get everything that is deployed to these collections."
+        SaveRemove         = "Remove from {0} collection(s):"
+        SaveRemoveEffect   = "Effect: the devices in '{0}' leave these collections unless another rule keeps them there."
+        SaveMore           = "... and {0} more"
+        SaveScale          = 'This can affect many devices. If in doubt, answer No and ask.'
+        ErrorHint          = "What to do: check that the ConfigMgr console connects to the site and try again. If the error stays, pass this text on to your ConfigMgr administrators."
+        TipRequired        = 'Collections whose name matches the "Required" pattern. Usual meaning: software is installed there automatically.'
+        TipAvailable       = 'Collections whose name matches the "Available" pattern. Usual meaning: software is offered there in Software Center.'
         SaveErrors         = "Completed with errors:`n`n{0}"
         SaveOk             = 'Successfully saved.'
         StatusSaved        = 'Saved  --  {0} change(s) applied'
@@ -114,6 +128,8 @@ $useDe = switch ($Language) {
     default { [System.Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'de' }
 }
 $L = if ($useDe) { $strings.de } else { $strings.en }
+# Every raw error text comes with a next step.
+foreach ($name in 'CmConnectFailed', 'SearchFailed', 'LoadFailed') { $L[$name] += "`n`n" + $L.ErrorHint }
 #endregion
 
 #region CM connection
@@ -158,6 +174,24 @@ function Resolve-CollectionName {
     $col = Get-CMDeviceCollection -Id $ID -ErrorAction Stop
     if (-not $col) { throw ($L.CollNotFound -f $ID) }
     return $col.Name
+}
+
+# The question before Save: which collections change, and what that does to the devices.
+function Format-SaveQuestion {
+    param([string]$Name, [string[]]$Add = @(), [string[]]$Remove = @(), [int]$MaxNames = 10)
+    $lines = @(($L.SaveConfirm -f $Name).TrimEnd())
+    foreach ($part in @(@{ Names = $Add; Head = $L.SaveAdd; Effect = $L.SaveAddEffect }, @{ Names = $Remove; Head = $L.SaveRemove; Effect = $L.SaveRemoveEffect })) {
+        $names = @($part.Names)
+        if ($names.Count -eq 0) { continue }
+        $lines += ''
+        $lines += $part.Head -f $names.Count
+        $lines += @($names | Select-Object -First $MaxNames | ForEach-Object { "  - $_" })
+        if ($names.Count -gt $MaxNames) { $lines += '  ' + ($L.SaveMore -f ($names.Count - $MaxNames)) }
+        $lines += $part.Effect -f $Name
+    }
+    $lines += ''
+    $lines += $L.SaveScale
+    return ($lines -join "`n")
 }
 
 function fnNewEntry {
@@ -416,6 +450,9 @@ $tabAvl.UseVisualStyleBackColor = $true
 $tabReq.Controls.Add((New-MembershipPanel -TD $script:tabData.req))
 $tabAvl.Controls.Add((New-MembershipPanel -TD $script:tabData.avl))
 $tabCtrl.TabPages.AddRange(@($tabReq, $tabAvl))
+$tabCtrl.ShowToolTips = $true
+$tabReq.ToolTipText = $L.TipRequired
+$tabAvl.ToolTipText = $L.TipAvailable
 
 $form.Controls.Add($tabCtrl)
 $form.Controls.Add($separator)
@@ -645,10 +682,8 @@ $btnSave.Add_Click({
         return
     }
 
-    $msg = $L.SaveConfirm -f $script:ActiveCollectionName
-    if ($allToAdd.Count    -gt 0) { $msg += $L.SaveAdd    -f $allToAdd.Count }
-    if ($allToRemove.Count -gt 0) { $msg += $L.SaveRemove -f $allToRemove.Count }
-    if ([System.Windows.Forms.MessageBox]::Show($msg, $L.TitleConfirm, "YesNo", "Question") -ne 'Yes') { return }
+    $msg = Format-SaveQuestion -Name $script:ActiveCollectionName -Add @($allToAdd | ForEach-Object { $_.CollectionName }) -Remove @($allToRemove | ForEach-Object { $_.CollectionName })
+    if ([System.Windows.Forms.MessageBox]::Show($msg, $L.TitleConfirm, "YesNo", "Warning") -ne 'Yes') { return }
 
     $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
     $errs = [System.Collections.Generic.List[string]]::new()

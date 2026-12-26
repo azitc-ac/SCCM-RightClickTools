@@ -1,5 +1,14 @@
 ﻿# Changelog - AZITC Toolkit
 
+## 2026-12-26 - errors say what to do next
+
+- Every error box ends with a next step: script not approved, missing permission, device not
+  reachable, unknown device, untrusted certificate, site server not reachable.
+- The note about scripts that are not ready says who has to approve them and where.
+- Short column names (Scope, Arch, Quiet, Superseded and others) have a tooltip.
+
+To do: run `update.ps1`. The client scripts are unchanged, no new approval needed.
+
 ## 2026-12-22 - Software tab: deadline correct across a daylight saving change
 
 - The **Deadline (UTC)** column of the Software tab was one hour off when the deadline and the

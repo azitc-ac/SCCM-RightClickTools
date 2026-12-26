@@ -640,9 +640,55 @@ function Update-SelectionButtons {
     $ui.BtnCacheClear.IsEnabled  = ($null -ne $script:CacheTable) -and (-not $script:Busy)
 }
 
+function Get-ErrorHint {
+    # The next step for someone who does not know ConfigMgr from the inside. Order matters:
+    # the first pattern that fits wins.
+    param([string]$Text)
+    switch -Regex ($Text) {
+        'not approved|not found in the Scripts node'    { return 'The toolkit script is missing on the site or not approved. A ConfigMgr administrator has to check it in the console under Software Library > Scripts.' }
+        '\b40[13]\b|Forbidden|Unauthorized'             { return 'Your account lacks a permission on the site. Pass this text on to your ConfigMgr administrators.' }
+        "Device '.*' not found|ResourceId \d+ not found" { return 'The site does not know this device. Refresh the device list in the console and try again.' }
+        'Timed out after'                               { return 'The device did not answer in time. Check that it is switched on and connected, then try again.' }
+        'certificate'                                   { return 'The site server answered, but this computer does not trust its certificate. A ConfigMgr administrator has to provide a trusted certificate, or install the toolkit with -SkipCertificateCheck.' }
+        'AdminService|SMS Provider|Connection failed'   { return 'The site server did not answer. Check that the ConfigMgr console itself connects, then open this window again. If that does not help, pass this text on to your ConfigMgr administrators.' }
+    }
+    return 'Try again once. If the error stays, pass this text and the device name on to your ConfigMgr administrators.'
+}
+
+function Format-ScriptsNotReady {
+    param([string[]]$Lines)
+    return "Some toolkit scripts are missing or not approved, so the buttons that need them will fail.`r`n" +
+           "What to do: a ConfigMgr administrator approves them in the console under Software Library > Scripts`r`n" +
+           "(by default not the person who created them). approval=3 means approved.`r`n" +
+           (($Lines | ForEach-Object { "    $_" }) -join "`r`n") + "`r`n"
+}
+
+function Set-ColumnHelp {
+    # Tooltips on column headers whose short name does not explain itself.
+    param($Grid)
+    $help = @{
+        'Scope'            = 'Machine: installed for everyone. Anything else: installed for one user only, cannot be handled from here.'
+        'Arch'             = 'Architecture: 64-bit or 32-bit program.'
+        'MSI'              = 'Installed by Windows Installer.'
+        'Quiet'            = 'The program brings its own command for an uninstall without questions.'
+        'Repair'           = 'The entry does not rule out a repair. Repair works for MSI products only.'
+        'Rev'              = 'Revision of the application in ConfigMgr. It goes up with every change.'
+        'Possible actions' = 'What the client on the device allows right now.'
+        'Superseded'       = 'Whether a newer application in ConfigMgr replaces this one.'
+    }
+    foreach ($column in $Grid.Columns) {
+        $text = $help[[string]$column.Header]
+        if (-not $text) { continue }
+        $style = New-Object System.Windows.Style ([System.Windows.Controls.Primitives.DataGridColumnHeader])
+        $style.Setters.Add((New-Object System.Windows.Setter ([System.Windows.FrameworkElement]::ToolTipProperty), $text))
+        $column.HeaderStyle = $style
+    }
+}
+
 function Show-Error {
     param([string]$Text)
     $ui.StatusText.Text = 'Error'
+    $Text += "`n`nWhat to do: " + (Get-ErrorHint -Text $Text)
     [System.Windows.MessageBox]::Show($window, $Text, 'AZITC Toolkit', 'OK', 'Error') | Out-Null
 }
 
@@ -1239,6 +1285,8 @@ $timer.Add_Tick({
 })
 $timer.Start()
 
+foreach ($grid in $ui.GridSoftware, $ui.GridApps) { Set-ColumnHelp -Grid $grid }
+
 $window.Add_Loaded({
     $script:WindowOpened = Get-Date
     Set-Busy $true "Connecting to $SmsProvider..."
@@ -1250,7 +1298,7 @@ $window.Add_Loaded({
         $window.Title = "AZITC Toolkit $toolVersion - $($script:Device.Name)$titleSite - $($script:Device.Provider)"
         $missing = @($script:Device.Scripts.GetEnumerator() | Where-Object { $_.Value -notlike '*approval=3' })
         if ($missing.Count -gt 0) {
-            $ui.ClientText.Text = "Scripts not ready:`r`n" + (($missing | ForEach-Object { "    $($_.Key): $($_.Value)" }) -join "`r`n") + "`r`n"
+            $ui.ClientText.Text = Format-ScriptsNotReady -Lines @($missing | ForEach-Object { "$($_.Key): $($_.Value)" })
         }
         Set-Busy $false
         Start-Refresh
